@@ -53,7 +53,7 @@ This project is adaptation of [Hydra Delay Taptempo Buddy](https://github.com/El
 - `firmware.hex` - firmware binary
 - `firmware/` - VSCode/[PlatformIO](https://docs.platformio.org/en/latest/platforms/atmelmegaavr.html) project with firmware
 - `LFOBuddy.dch` - schematics
-- `LFOBuddy-rev1_gerber.zip` - Gerber file for PCB fabrication
+- `LFOBuddy-revX_gerber.zip` - Gerber files for PCB fabrication
 - `LFOBuddy.dip` - PCB design file
 - `ExampleLedDriver.dch` - schematics of the LED driver example
 
@@ -102,7 +102,7 @@ Notes:
 - `VCC` - pedal VCC (9V), not LFO taptempo module VCC (5V). OpAmps run on it also.
 - `LFO` - signal from LFO taptempo module with 5V amplitude
 - `C1` - decouples LFO swing baseline (2.5V) from driver baseline (4.5V) created by `U3`, injected by `R7` and `R4`.
-- `Scale` trimmer - use it to set maximal but unclamped LFO signal at `U1` output (pin `1`). 
+- `Scale` trimmer - use it to set maximal but unclamped LFO signal at `U1` output (pin `1`).
 - `D1`, `D2` - LDR LEDs for optical harmonic tremolo, only one (whichever) for normal tremolo or vibe
 - `R5`, `R6` - adjust for your LEDs if necessary to get correct brightness
 - `R3` - removes dead end of `Depth` pot, adjust if necessary
@@ -113,7 +113,9 @@ Module schematics:
 
 <img src="img/schematics.png" width="600px" alt="Module schematics">
 
-**Note:** you can omit U2 and bridge its pins 1 to 3 if you have 5V or 3.3V from the main pedal board.
+**Note:** you can omit U2 and bridge its pins 1 to 3 if you have 5V or 3.3V available from the main pedal board already.
+D1 protects U2 when UPDI provides 5V while programming and there is some peak load (eg. larger cap) on the main board. You can
+omit it if no re-programming is planned or no peak load is here or you can disconnect module/VCC from the main board.
 
 PCB BOM:
 
@@ -123,8 +125,9 @@ PCB BOM:
 | R5, R6             | 10k               | 1206                                                  |
 | C1, C3, C4         | 100n              | 1206                                                  |
 | C2                 | 1u                | 5mm                                                   |
-| TL                 | 2k or 5k          | 3362 trimmer                                          |
+| TL                 | 2k or 5k or 10k   | 3362 trimmer                                          |
 | RL (instead of TL) | matching LED      | 1206                                                  |
+| D1                 | M1 (1N4001 equiv) | SMA/DO-214AC                                          |
 | U1                 | ATtiny 402 or 412 | SOIC-8                                                |
 | U2                 | 7805              | TO-92                                                 |
 | UPDI               |                   | 3 pins header connector (male or female, it's on you) |
@@ -268,7 +271,8 @@ I recommend to always disconnect it for programming, using a connector on the `G
 Revision string of each version is baked into firmware binary.
 
 - v2.0 - `rev_2` - December 2026
-  - Random improved: uncorrelated LFSR bytes in rnd; minimum step `c_random_min_delta` (64) with retry / forces ±min so each cycle moves audibly
+  - Random improved: minimum step so each cycle moves audibly, less correlated random function
+  - PCB rev_2 - protection D1 added
 - v1.0 - `rev_1` - September 2026
   - initial release
 
