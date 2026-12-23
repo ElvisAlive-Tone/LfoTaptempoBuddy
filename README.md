@@ -102,7 +102,7 @@ Notes:
 - `VCC` - pedal VCC (9V), not LFO taptempo module VCC (5V). OpAmps run on it also.
 - `LFO` - signal from LFO taptempo module with 5V amplitude
 - `C1` - decouples LFO swing baseline (2.5V) from driver baseline (4.5V) created by `U3`, injected by `R7` and `R4`.
-- `Scale` trimmer - use it to set maximal unclamped LFO signal at `U2` output
+- `Scale` trimmer - use it to set maximal but unclamped LFO signal at `U1` output (pin `1`). 
 - `D1`, `D2` - LDR LEDs for optical harmonic tremolo, only one (whichever) for normal tremolo or vibe
 - `R5`, `R6` - adjust for your LEDs if necessary to get correct brightness
 - `R3` - removes dead end of `Depth` pot, adjust if necessary
@@ -235,6 +235,8 @@ A blank chip starts in Hybrid. To change that default, edit `LFO_RANDOM_MODE` in
 
 The 400 ms Hybrid algorithm split is defined in `c_random_hybrid_ms` (400 ms and faster -> S&H in Hybrid).
 
+Each new Random level must be at least `c_random_min_delta` away from the previous one (default **64**, ~1/4 of 0..255 / ~25% of VCC), so Hybrid / S&H / Wander always move audibly. Up to `c_random_min_delta_tries` draws are tried (default **8**); if still too close, the next level is forced to `previous ± c_random_min_delta` (staying in 0..255).
+
 After the 1/2/3 announcement blinks there is a trailing dark so they do not blend into the LFO tempo LED:
 
 ```c
@@ -265,7 +267,9 @@ I recommend to always disconnect it for programming, using a connector on the `G
 
 Revision string of each version is baked into firmware binary.
 
-- v1.0 - `rev_1` - work in progress
+- v2.0 - `rev_2` - December 2026
+  - Random improved: uncorrelated LFSR bytes in rnd; minimum step `c_random_min_delta` (64) with retry / forces ±min so each cycle moves audibly
+- v1.0 - `rev_1` - September 2026
   - initial release
 
 ## Changes from Hydra Delay Taptempo Buddy

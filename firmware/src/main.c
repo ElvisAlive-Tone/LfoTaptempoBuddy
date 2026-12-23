@@ -108,6 +108,10 @@ const uint16_t c_lfo_range = 1950; // c_lfo_max - c_lfo_min [ms]
 const uint16_t c_tap_end_max = 2500;
 // Used only when lfo_random_mode is LFO_RANDOM_HYBRID: period [ms] below this → S&H, slower → wander.
 const uint16_t c_random_hybrid_ms = 400;
+// Random: minimum |next - prev| level (0..255). ~1/4 scale so each cycle is clearly audible.
+const uint8_t c_random_min_delta = 64;
+// Random: max draws per wrap to satisfy min delta; then force ±c_random_min_delta in-range.
+const uint8_t c_random_min_delta_tries = 8;
 // Leslie hold: Speed multiplier (2 = twice as fast = half period). Integer; 3 = 3x, etc.
 const uint8_t c_leslie_speed = 2;
 // Leslie: if current period [ms] is below this, hold slows (× multiplier) instead of speeds (/ multiplier).
@@ -127,7 +131,7 @@ const uint16_t c_shape_mid_hi = 768;
 // Firmware revision info in uC binary code for further reference.
 // Must be volatile so the compiler keeps it.
 // Starts by `rev_` to find it easily in the binary - kept in sync with the README.md changelog.
-volatile char revision[] = "rev_1";
+volatile char revision[] = "rev_2";
 
 volatile uint16_t pot;         // current Pot value is stored here from ADC by interrupt handler
 volatile uint16_t divsw;       // current shape-switch ADC value (AIN2)
@@ -240,15 +244,27 @@ void TCA_Config(void)
     TCA0.SINGLE.CTRLA = TCA_SINGLE_ENABLE_bm;
 }
 
+// One uncorrelated byte: collect 8 LFSR LSBs (not the shifted low byte — that was highly correlated).
 static inline uint8_t rnd8(void)
 {
-    uint8_t lsb = lfsr & 1;
-    lfsr >>= 1;
-    if (lsb)
+    uint8_t r = 0;
+    uint8_t i;
+    for (i = 0; i < 8; i++)
     {
-        lfsr ^= 0xB400u;
+        uint8_t lsb = lfsr & 1;
+        lfsr >>= 1;
+        if (lsb)
+        {
+            lfsr ^= 0xB400u;
+        }
+        r = (uint8_t)((r << 1) | lsb);
     }
-    return (uint8_t)lfsr;
+    return r;
+}
+
+static inline uint8_t rnd_abs_delta(uint8_t a, uint8_t b)
+{
+    return (a > b) ? (uint8_t)(a - b) : (uint8_t)(b - a);
 }
 
 // Pick a new random target once per LFO cycle (phase wrap).
@@ -258,8 +274,27 @@ static void random_on_wrap(uint16_t phase)
     {
         if (rand_armed)
         {
+            uint8_t tries = c_random_min_delta_tries;
             rnd_from = rnd_to;
-            rnd_to = rnd8();
+            do
+            {
+                rnd_to = rnd8();
+            } while (rnd_abs_delta(rnd_to, rnd_from) < c_random_min_delta && --tries);
+
+            if (rnd_abs_delta(rnd_to, rnd_from) < c_random_min_delta)
+            {
+                // Force ±min; prefer side of last candidate if that side fits.
+                uint8_t can_up = (rnd_from <= (uint8_t)(255 - c_random_min_delta));
+                uint8_t can_dn = (rnd_from >= c_random_min_delta);
+                if (can_up && (!can_dn || rnd_to >= rnd_from))
+                {
+                    rnd_to = (uint8_t)(rnd_from + c_random_min_delta);
+                }
+                else
+                {
+                    rnd_to = (uint8_t)(rnd_from - c_random_min_delta);
+                }
+            }
             rand_armed = 0;
         }
     }
