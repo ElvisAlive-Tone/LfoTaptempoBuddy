@@ -149,20 +149,30 @@ PCB:
 
 ### LFO period range
 
-Source code contains constants for the LFO period range and tap timeout. Change them and rebuild if you want a different Speed span.
+Source code contains constants for the LFO period range and tap timeout. Change them and rebuild if you want a different Speed span. The Speed pot log map is computed from these two ends (no period table to regenerate).
 
 ```c
 const uint16_t c_lfo_max = 2000;   // slowest LFO period [ms] (~0.5 Hz) - Speed pot on minimum
 const uint16_t c_lfo_min = 50;     // fastest LFO period [ms] (~20 Hz) - Speed pot on maximum
-const uint16_t c_lfo_range = 1950; // MUST MATCH c_lfo_max - c_lfo_min [ms]!
 const uint16_t c_tap_end_max = 2500; // max wait for the next tap [ms]; must be > c_lfo_max
 ```
+
+**If you move the Speed boundaries**, check these related constants too (they do not follow `c_lfo_min` / `c_lfo_max` automatically):
+
+| Constant | Why |
+| --- | --- |
+| `c_tap_end_max` | Must stay **strictly above** `c_lfo_max`, or the slowest legal taps cannot finish before the tap window ends. |
+| `c_leslie_slowdown_ms` | Leslie speed-up vs slow-down threshold; reconsider if it no longer sits sensibly inside the new span. |
+| `c_random_hybrid_ms` | Hybrid S&H ↔ Wander split; only matters if you care where that switch falls in the new range. |
+| `c_pot_catchup_ms` | Minimum pot catch-up window (also ~5% of sounding period); usually fine as-is. |
+
+Tap/Leslie/EEPROM paths already clamp through `c_lfo_min` / `c_lfo_max`. Features text uses the shipped defaults; after you change constants, rebuild and treat Features numbers as outdated until you edit them to match.
 
 Output PWM carrier is 20 kHz, range `0..c_pwm_max` (999). The analog LFO waveform appears after the RC filter on `OUT`.
 
 ### Speed pot mapping
 
-`pot_to_period()` uses a 64-step log LUT (`period_log_lut` in `firmware/src/main.c`) so more physical pot travel covers ~200–800 ms. Use a linear **B** pot, catch-up and tap/pot handoff use the same map.
+`pot_to_period()` maps the ADC with a log blend between `c_lfo_max` (pot minimum) and `c_lfo_min` (pot maximum), so more physical travel sits in the mid period range. It recomputes only when the pot ADC value changes. Use a linear **B** pot; catch-up and tap/pot handoff use the same map.
 
 ```c
 const uint16_t c_pot_catchup_ms = 40; // minimum catch-up window [ms]; also 5% of sounding period
@@ -186,8 +196,8 @@ const uint8_t c_leslie_speed = 2;
 const uint16_t c_leslie_slowdown_ms = 300;
 ```
 
-- Period **at or above** the threshold → hold speeds up: `period / c_leslie_speed`, clamped at `c_lfo_min` (50 ms).
-- Period **below** the threshold → hold slows down: `period * c_leslie_speed`, clamped at `c_lfo_max` (2000 ms).
+- Period **at or above** the threshold → hold speeds up: `period / c_leslie_speed`, clamped at `c_lfo_min`.
+- Period **below** the threshold → hold slows down: `period * c_leslie_speed`, clamped at `c_lfo_max`.
 
 **Latch** — `c_leslie_latch`. Default **1**. When **1**, release at the Leslie target stays there (see **Leslie** in Features). When **0**, release at target also immediatelly glides back to the origin, without latching.
 
@@ -272,6 +282,7 @@ Revision string of each version is baked into firmware binary.
 
 - v2.0 - `rev_2` - December 2026
   - Random improved: minimum step so each cycle moves audibly, less correlated random function
+  - Speed pot log map computed from `c_lfo_min`/`c_lfo_max` (no fixed period LUT)
   - PCB rev_2 - protection D1 added
 - v1.0 - `rev_1` - September 2026
   - initial release

@@ -28,8 +28,8 @@
  *   already fast; release at target to stay; long-hold from rest ramps home;
  *   Speed pot sets ramp velocity only while held), not a bounce through the
  *   whole delay range
- * - Speed pot uses a log map (more travel in ~200-800 ms); catch-up takeover
- *   from tap or latched Leslie when pot-mapped period matches the sounding rate
+ * - Speed pot uses a log map from c_lfo_min/max (more travel mid-range); catch-up
+ *   takeover from tap or latched Leslie when pot-mapped period matches sounding rate
  * - Short tap then long press cycles Random algorithm (hybrid / S&H / wander);
  *   LED blinks 1-3 times to show the mode; stored in EEPROM
  *
@@ -101,9 +101,8 @@ const uint16_t EEPROM_BANK = 0x1404;   // one byte to store shape bank (0=normal
 
 // MOD: LFO period range (was Hydra delay 150-920 ms)
 const uint16_t c_pwm_max = 999;
-const uint16_t c_lfo_max = 2000;   // slowest LFO period [ms] (~0.5 Hz) - Speed pot on minimum
-const uint16_t c_lfo_min = 50;     // fastest LFO period [ms] (~20 Hz) - Speed pot on maximum
-const uint16_t c_lfo_range = 1950; // c_lfo_max - c_lfo_min [ms]
+const uint16_t c_lfo_max = 2000; // slowest LFO period [ms] (~0.5 Hz) - Speed pot on minimum
+const uint16_t c_lfo_min = 50;   // fastest LFO period [ms] (~20 Hz) - Speed pot on maximum
 // MOD: cap on wait-for-next-tap (Hydra used uncapped 3*tempo and a 1.5 s first-tap window)
 const uint16_t c_tap_end_max = 2500;
 // Used only when lfo_random_mode is LFO_RANDOM_HYBRID: period [ms] below this → S&H, slower → wander.
@@ -565,22 +564,81 @@ void eeprom_save(uint8_t tap_val, uint16_t tempo_val, uint8_t rnd_mode, uint8_t 
     eeprom_persist();
 }
 
-// Log map: period = c_lfo_max * (c_lfo_min/c_lfo_max)^(p/POT_MAX) — more pot travel ~200-800 ms
-static const uint16_t period_log_lut[65] = {
-    2000, 1888, 1782, 1682, 1588, 1499, 1415, 1336, 1261, 1191, 1124, 1061, 1001, 945, 892, 842,
-    795, 751, 709, 669, 632, 596, 563, 531, 501, 473, 447, 422, 398, 376, 355, 335, 316, 299, 282,
-    266, 251, 237, 224, 211, 199, 188, 178, 168, 158, 149, 141, 133, 126, 119, 112, 106, 100, 94,
-    89, 84, 79, 75, 71, 67, 63, 59, 56, 53, 50};
+// Log2 / exp2 in Q8 (8 fractional bits). Enough for pot feel; no libm / no period LUT.
+static uint16_t u16_log2_q8(uint16_t x)
+{
+    if (x < 1)
+    {
+        x = 1;
+    }
+    // clz width follows unsigned; normalize so leading zeros are for a 16-bit value
+    uint8_t lz = (uint8_t)(__builtin_clz((unsigned)x) - (8 * sizeof(unsigned) - 16));
+    uint8_t exp = (uint8_t)(15 - lz);
+    uint16_t norm = (uint16_t)(x << lz);
+    uint8_t frac = (uint8_t)((norm >> 7) & 0xFF);
+    return (uint16_t)(((uint16_t)exp << 8) | frac);
+}
 
-// MOD: Speed pot to LFO period [ms] - higher pot = faster LFO = shorter period
+static uint16_t u16_exp2_q8(uint16_t log_q8)
+{
+    uint8_t exp = (uint8_t)(log_q8 >> 8);
+    uint8_t frac = (uint8_t)(log_q8 & 0xFF);
+    uint16_t mant = (uint16_t)(256u + frac); // 1.frac in Q8
+    if (exp >= 8)
+    {
+        return (uint16_t)(mant << (exp - 8));
+    }
+    return (uint16_t)(mant >> (8 - exp));
+}
+
+// Endpoint logs from c_lfo_min/max — filled once by pot_map_init().
+static uint16_t log_min_q8;
+static uint16_t log_max_q8;
+static uint16_t pot_adc_cached = 0xFFFF;
+static uint16_t period_cached;
+
+static void pot_map_init(void)
+{
+    log_min_q8 = u16_log2_q8(c_lfo_min);
+    log_max_q8 = u16_log2_q8(c_lfo_max);
+    pot_adc_cached = 0xFFFF;
+}
+
+// MOD: Speed pot → LFO period [ms]. Log blend of c_lfo_max..c_lfo_min; recompute only if ADC changes.
 uint16_t pot_to_period(uint16_t p)
 {
-    uint8_t idx = (uint8_t)(((uint32_t)p * 64UL + (POT_MAX_VALUE / 2)) / POT_MAX_VALUE);
-    if (idx > 64)
+    if (p == pot_adc_cached)
     {
-        idx = 64;
+        return period_cached;
     }
-    return period_log_lut[idx];
+    pot_adc_cached = p;
+
+    uint16_t period;
+    if (p == 0)
+    {
+        period = c_lfo_max;
+    }
+    else if (p >= POT_MAX_VALUE)
+    {
+        period = c_lfo_min;
+    }
+    else
+    {
+        uint16_t log_p =
+            (uint16_t)(log_max_q8 - ((uint32_t)(log_max_q8 - log_min_q8) * p) / POT_MAX_VALUE);
+        period = u16_exp2_q8(log_p);
+        if (period < c_lfo_min)
+        {
+            period = c_lfo_min;
+        }
+        else if (period > c_lfo_max)
+        {
+            period = c_lfo_max;
+        }
+    }
+
+    period_cached = period;
+    return period;
 }
 
 static uint8_t periods_near(uint16_t sounding, uint16_t pot_period)
@@ -773,6 +831,7 @@ int main(void)
 
     // Initialize from values stored in EEPROM / pot *before* any LED announce,
     // otherwise the blinks run at the default 500 ms LFO instead of the saved rate.
+    pot_map_init();
     uint16_t pot_now;
     uint16_t div_now;
     snap_adc(&pot_now, &div_now);
