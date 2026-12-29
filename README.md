@@ -1,6 +1,6 @@
 # LFO Taptempo Buddy
 
-Small but powerful ATtiny402/412 based tap-tempo LFO module and firmware. Output is a waveform (Sin, Triangle, Pulse, Ramp up,
+Small but powerful ATtiny402/ATtiny412 based tap-tempo LFO module and firmware. Output is a waveform (Sin, Triangle, Pulse, Ramp up,
 Ramp down, Random) at the Speed set by the `Speed Pot` or by tapping. Multiple Random algorithms.
 Leslie like speed change on long tap (faster, or slower when already fast).
 Intended for tremolo, phaser, vibe and similar modulation effects.
@@ -11,7 +11,7 @@ This project is adaptation of [Hydra Delay Taptempo Buddy](https://github.com/El
 
 ## Features
 
-- LFO Speed can be controlled by `Speed Pot` or tapped by `Tap Button`. Period range is 50 ms (~20 Hz) to 2000 ms (~0.5 Hz).
+- LFO Speed can be controlled by `Speed Pot` or tapped by `Tap Button`. Period range is 100 ms (~10 Hz) to 2000 ms (~0.5 Hz).
 - `LED` always blinks at the LFO Speed with 50% duty cycle, locked to LFO phase (both pot and tap control).
 - `Tap Button` does four jobs:
   - Two or more taps — Speed from tapping.
@@ -92,20 +92,36 @@ Analog `OUT` is the LFO control voltage PWM:
 
 Exact circuitry consuming this module's output depends on how do you want to drive the rest of the pedal circuit - LDR LED/s, lamp, JFETs etc.
 
-Example driver for optical harmonic tremolo/trmolo/vibe:
+### Example driver for optical harmonic tremolo/classical tremolo
+
+Adapted LED driver from [Pendulum Harmonic Tremolo by PedalPCB](https://www.pedalpcb.com/product/pcb368/).
 
 <img src="img/exampleLedDriver.png" width="400px" alt="Example LED Driver">
 
 Notes:
 
-- Expects normal OpAmps without rail-to-rail output, eg. TL07x
+- Expects normal OpAmps without rail-to-rail output, eg. TL07x.
 - `VCC` - pedal VCC (9V), not LFO taptempo module VCC (5V). OpAmps run on it also.
-- `LFO` - signal from LFO taptempo module with 5V amplitude
+- `LFO` - signal from LFO taptempo module with 5V amplitude.
 - `C1` - decouples LFO swing baseline (2.5V) from driver baseline (4.5V) created by `U3`, injected by `R7` and `R4`.
 - `Scale` trimmer - use it to set maximal but unclamped LFO signal at `U1` output (pin `1`).
-- `D1`, `D2` - LDR LEDs for optical harmonic tremolo, only one (whichever) for normal tremolo or vibe
-- `R5`, `R6` - adjust for your LEDs if necessary to get correct brightness
-- `R3` - removes dead end of `Depth` pot, adjust if necessary
+- `D1`, `D2` - LDR LEDs for optical harmonic tremolo, only one (whichever) for normal tremolo or vibe.
+- `R5`, `R6` - adjust for your LEDs if necessary to get correct brightness.
+- `R3` - removes dead end of `Depth` pot, adjust if necessary.
+
+### Example driver for vibe with Voice pot
+
+Adapted LED driver from [The Depths by EQD](https://www.earthquakerdevices.com/the-depths)/[Abbys by PedalPCB](https://www.pedalpcb.com/product/abyss/) optical vibe.
+
+<img src="img/exampleVibeDriver.png" width="400px" alt="Example Vibe Driver">
+
+Notes:
+
+- `VCC` - pedal VCC (9V), not LFO taptempo module VCC (5V).
+- `LFO` - signal from LFO taptempo module with 5V amplitude. Original LFO produced similar amplitude, just slightly changing with frequency (cca 5V - 6V).
+- `Intensity` pot is just another name for `Depth` pot.
+- `Voice` pot changes brightness of the LED which moves end positions of the moving frequency notches.
+- `D1` is difused yellow LED in the original.
 
 ## Building module
 
@@ -153,18 +169,18 @@ Source code contains constants for the LFO period range and tap timeout. Change 
 
 ```c
 const uint16_t c_lfo_max = 2000;   // slowest LFO period [ms] (~0.5 Hz) - Speed pot on minimum
-const uint16_t c_lfo_min = 50;     // fastest LFO period [ms] (~20 Hz) - Speed pot on maximum
+const uint16_t c_lfo_min = 100;     // fastest LFO period [ms] (~10 Hz) - Speed pot on maximum
 const uint16_t c_tap_end_max = 2500; // max wait for the next tap [ms]; must be > c_lfo_max
 ```
 
 **If you move the Speed boundaries**, check these related constants too (they do not follow `c_lfo_min` / `c_lfo_max` automatically):
 
-| Constant | Why |
-| --- | --- |
-| `c_tap_end_max` | Must stay **strictly above** `c_lfo_max`, or the slowest legal taps cannot finish before the tap window ends. |
-| `c_leslie_slowdown_ms` | Leslie speed-up vs slow-down threshold; reconsider if it no longer sits sensibly inside the new span. |
-| `c_random_hybrid_ms` | Hybrid S&H ↔ Wander split; only matters if you care where that switch falls in the new range. |
-| `c_pot_catchup_ms` | Minimum pot catch-up window (also ~5% of sounding period); usually fine as-is. |
+| Constant               | Why                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `c_tap_end_max`        | Must stay **strictly above** `c_lfo_max`, or the slowest legal taps cannot finish before the tap window ends. |
+| `c_leslie_slowdown_ms` | Leslie speed-up vs slow-down threshold; reconsider if it no longer sits sensibly inside the new span.         |
+| `c_random_hybrid_ms`   | Hybrid S&H ↔ Wander split; only matters if you care where that switch falls in the new range.                 |
+| `c_pot_catchup_ms`     | Minimum pot catch-up window (also ~5% of sounding period); usually fine as-is.                                |
 
 Tap/Leslie/EEPROM paths already clamp through `c_lfo_min` / `c_lfo_max`. Features text uses the shipped defaults; after you change constants, rebuild and treat Features numbers as outdated until you edit them to match.
 
@@ -266,6 +282,9 @@ my [Simple Serial UPDI programmer](https://github.com/ElvisAlive-Tone/updipcb).
 
 Open the `firmware/` folder in VS Code and it should work.
 
+To use **ATtiny412**, you have to change two definitions in the `platformio.ini` file, `board` in the `[env]`
+and `--device` in the `[env:pymcuprog_upload]`. See comments in the file.
+
 ## Programming the microcontroller
 
 Easiest way is to set the microcontroller up before soldering it to the PCB.
@@ -280,6 +299,10 @@ I recommend to always disconnect it for programming, using a connector on the `G
 
 Revision string of each version is baked into firmware binary.
 
+- v3.0 - `rev_3` - December 2026
+  - Max speed lowered from 20Hz to 10Hz
+  - Added ATtiny412 instructions
+  - Added example driver for Vibe with Voice pot
 - v2.0 - `rev_2` - December 2026
   - Random improved: minimum step so each cycle moves audibly, less correlated random function
   - Speed pot log map computed from `c_lfo_min`/`c_lfo_max` (no fixed period LUT)

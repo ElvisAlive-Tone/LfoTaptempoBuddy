@@ -1,7 +1,7 @@
 /*
  * LFO Taptempo Buddy
  *
- * ATtiny402 tap-tempo LFO firmware. PWM output is a waveform (sin, triangle,
+ * ATtiny402/ATtiny412 tap-tempo LFO firmware. PWM output is a waveform (sin, triangle,
  * ramp up, ramp down, pulse, random) at the speed set by the Speed pot or by
  * tapping. Intended for tremolo and similar analog modulation.
  *
@@ -102,7 +102,7 @@ const uint16_t EEPROM_BANK = 0x1404;   // one byte to store shape bank (0=normal
 // MOD: LFO period range (was Hydra delay 150-920 ms)
 const uint16_t c_pwm_max = 999;
 const uint16_t c_lfo_max = 2000; // slowest LFO period [ms] (~0.5 Hz) - Speed pot on minimum
-const uint16_t c_lfo_min = 50;   // fastest LFO period [ms] (~20 Hz) - Speed pot on maximum
+const uint16_t c_lfo_min = 100;  // fastest LFO period [ms] (~10 Hz) - Speed pot on maximum
 // MOD: cap on wait-for-next-tap (Hydra used uncapped 3*tempo and a 1.5 s first-tap window)
 const uint16_t c_tap_end_max = 2500;
 // Used only when lfo_random_mode is LFO_RANDOM_HYBRID: period [ms] below this → S&H, slower → wander.
@@ -130,14 +130,14 @@ const uint16_t c_shape_mid_hi = 768;
 // Firmware revision info in uC binary code for further reference.
 // Must be volatile so the compiler keeps it.
 // Starts by `rev_` to find it easily in the binary - kept in sync with the README.md changelog.
-volatile char revision[] = "rev_2";
+volatile char revision[] = "rev_3";
 
-volatile uint16_t pot;         // current Pot value is stored here from ADC by interrupt handler
-volatile uint16_t divsw;       // current shape-switch ADC value (AIN2)
-volatile uint8_t adc_shape_ok; // 1 after AIN2 has been sampled at least once
+volatile uint16_t pot;                  // current Pot value is stored here from ADC by interrupt handler
+volatile uint16_t divsw;                // current shape-switch ADC value (AIN2)
+volatile uint8_t adc_shape_ok;          // 1 after AIN2 has been sampled at least once
 static volatile uint8_t adc_mux_settle; // 1 = discard next result (S/H cap still settling after MUX change)
-volatile uint16_t pwm = 500;   // current PWM sample (0..c_pwm_max), written by LFO in TCA ISR
-volatile uint16_t ms;          // time [ms] counter for Tap button pressed length and delayed `tap` reset in EEPROM respectively. Incremented in TCA interrupt.
+volatile uint16_t pwm = 500;            // current PWM sample (0..c_pwm_max), written by LFO in TCA ISR
+volatile uint16_t ms;                   // time [ms] counter for Tap button pressed length and delayed `tap` reset in EEPROM respectively. Incremented in TCA interrupt.
 
 volatile uint16_t lfo_phase = 0; // 16-bit phase accumulator, one wrap = one LFO cycle
 volatile uint16_t lfo_inc = 131; // added to phase every 1 ms (65536/500 ≈ 131)
@@ -786,10 +786,10 @@ int main(void)
     uint8_t shape_selecting = 0;    // 1 if this Tap press flipped the shape switch — not tempo/Leslie/Random cycle
     uint8_t shape_bank = SHAPE_BANK_NORMAL;
     uint8_t shape_layer = 0;
-    uint8_t leslie_latched = 0;     // 1 while sitting at Leslie 2x/½ after release
-    uint16_t leslie_origin = 0;     // saved non-Leslie period for unlatch / next Leslie origin
-    uint8_t leslie_phase_undo = 0;  // 1 after foot-down sync; cleared on short tap, undone on Leslie entry
-    uint16_t phase_on_press = 0;    // LFO phase saved before foot-down sync (for Leslie undo)
+    uint8_t leslie_latched = 0;    // 1 while sitting at Leslie 2x/½ after release
+    uint16_t leslie_origin = 0;    // saved non-Leslie period for unlatch / next Leslie origin
+    uint8_t leslie_phase_undo = 0; // 1 after foot-down sync; cleared on short tap, undone on Leslie entry
+    uint16_t phase_on_press = 0;   // LFO phase saved before foot-down sync (for Leslie undo)
 
     // read values from EEPROM
     while (NVMCTRL.STATUS & NVMCTRL_EEBUSY_bm) // Wait for EEPROM not busy.
